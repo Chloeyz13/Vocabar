@@ -31,6 +31,35 @@ final class Card {
         self.nextReviewAt = schedule.nextReviewAt
     }
 
+    /// A card counts as enriched once any Claude-provided field is present.
+    var isEnriched: Bool {
+        partOfSpeech != nil || examples != nil || usageNote != nil
+    }
+
+    /// On-device translation write: never downgrades an enriched card.
+    func applyBasic(translation: String, ipa: String?) {
+        guard !isEnriched else { return }
+        self.translation = translation
+        if pronunciation == nil { pronunciation = ipa }
+    }
+
+    /// Claude enrichment write: always overwrites content fields; schedule untouched.
+    func apply(_ enrichment: Enrichment, dictionaryIPA: String?) {
+        translation = enrichment.translation
+        partOfSpeech = enrichment.partOfSpeech.isEmpty ? nil : enrichment.partOfSpeech
+        examples = enrichment.examplesText
+        usageNote = enrichment.usageNote.isEmpty ? nil : enrichment.usageNote
+        pronunciation = enrichment.ipaOrNil ?? pronunciation ?? dictionaryIPA
+    }
+
+    /// Finds the card for a looked-up word: case-insensitive, whitespace-trimmed.
+    static func match(in cards: [Card], text: String) -> Card? {
+        let needle = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return cards.first {
+            $0.sourceText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == needle
+        }
+    }
+
     func isDue(at now: Date = .now) -> Bool {
         stage < ReviewScheduler.graduatedStage && nextReviewAt <= now
     }
