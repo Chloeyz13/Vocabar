@@ -37,11 +37,13 @@ struct LookupPersistence {
         let hasFallback = !session.fallbackTranslation.isEmpty && !session.fallbackFailed
         guard session.enrichment != nil || hasFallback else { return }
 
+        let all = fetchAll()
         let card: Card
         if let saved = session.savedCard {
-            guard !saved.isDeleted else { return } // deleted in the deck: deletion sticks
+            // isDeleted is only true before the deleting save flushes; check the store.
+            guard all.contains(where: { $0 === saved }) else { markDeckDeleted(session); return }
             card = saved
-        } else if let existing = Card.match(in: fetchAll(), text: session.sourceText) {
+        } else if let existing = Card.match(in: all, text: session.sourceText) {
             card = existing
         } else {
             card = Card(sourceText: session.sourceText,
@@ -68,6 +70,7 @@ struct LookupPersistence {
 
     func remove(_ session: LookupSession) {
         guard let card = session.savedCard else { return }
+        guard fetchAll().contains(where: { $0 === card }) else { markDeckDeleted(session); return }
         context.delete(card)
         do {
             try context.save()
@@ -78,6 +81,14 @@ struct LookupPersistence {
             plog("failed to remove card: \(error)")
             context.rollback()
         }
+    }
+
+    /// The user deleted the card in the deck: deletion sticks, and the popover's
+    /// saved badge / 移除 action go away.
+    private func markDeckDeleted(_ session: LookupSession) {
+        session.savedCard = nil
+        session.createdNewCard = false
+        session.removed = true
     }
 
     private func fetchAll() -> [Card] {

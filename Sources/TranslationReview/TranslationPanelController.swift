@@ -90,7 +90,8 @@ final class TranslationPanelController: NSObject, NSWindowDelegate {
             onUpdate: { persistence.persist(session) },
             onRemove: { [weak self] in
                 persistence.remove(session)
-                self?.panel?.orderOut(nil)
+                // Stay open on a failed delete so the panel doesn't claim success.
+                if session.removed { self?.panel?.orderOut(nil) }
             },
             onManualSave: { [weak self] in
                 persistence.persist(session, force: true)

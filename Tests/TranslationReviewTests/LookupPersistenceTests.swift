@@ -163,6 +163,30 @@ final class LookupPersistenceTests: XCTestCase {
         XCTAssertEqual(try cards().count, 0)
     }
 
+    func testRemoveAfterDeckDeleteIsSafeAndClearsSession() throws {
+        let s = session()
+        s.fallbackTranslation = "机缘"
+        persistence.persist(s)
+        container.mainContext.delete(try XCTUnwrap(s.savedCard)) // deleted in the deck first
+        try container.mainContext.save()
+        persistence.remove(s) // 移除 pressed on the stale popover: must not delete again
+        XCTAssertEqual(try cards().count, 0)
+        XCTAssertNil(s.savedCard)
+        XCTAssertTrue(s.removed)
+    }
+
+    func testDeckDeleteClearsSessionOnNextPersist() throws {
+        let s = session()
+        s.fallbackTranslation = "机缘"
+        persistence.persist(s)
+        container.mainContext.delete(try XCTUnwrap(s.savedCard))
+        try container.mainContext.save()
+        s.enrichment = enrichment()
+        persistence.persist(s)
+        XCTAssertNil(s.savedCard) // badge and 移除 disappear
+        XCTAssertFalse(s.createdNewCard)
+    }
+
     func testRemoveDeletesSavedCard() throws {
         let s = session()
         s.fallbackTranslation = "机缘"
