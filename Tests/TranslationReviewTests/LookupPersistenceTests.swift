@@ -130,6 +130,39 @@ final class LookupPersistenceTests: XCTestCase {
         XCTAssertEqual(all.first { $0.sourceText == "beta" }?.translation, "乙-rich")
     }
 
+    func testRemoveBlocksLaterBackfill() throws {
+        let s = session()
+        s.fallbackTranslation = "机缘"
+        persistence.persist(s)
+        persistence.remove(s)
+        s.enrichment = enrichment() // in-flight Claude call finishes after 移除
+        persistence.persist(s)
+        XCTAssertEqual(try cards().count, 0)
+        XCTAssertNil(s.savedCard)
+    }
+
+    func testManualSavedCardStillGetsBackfill() throws {
+        let s = session(autoSave: false)
+        s.fallbackTranslation = "机缘"
+        persistence.persist(s, force: true) // user pressed Save
+        s.enrichment = enrichment()
+        persistence.persist(s) // enrichment lands after the panel closed
+        let all = try cards()
+        XCTAssertEqual(all.count, 1)
+        XCTAssertEqual(all[0].translation, "机缘巧合")
+    }
+
+    func testDeckDeletedCardIsNotResurrected() throws {
+        let s = session()
+        s.fallbackTranslation = "机缘"
+        persistence.persist(s)
+        container.mainContext.delete(try XCTUnwrap(s.savedCard)) // user deletes it in the deck
+        try container.mainContext.save()
+        s.enrichment = enrichment()
+        persistence.persist(s)
+        XCTAssertEqual(try cards().count, 0)
+    }
+
     func testRemoveDeletesSavedCard() throws {
         let s = session()
         s.fallbackTranslation = "机缘"

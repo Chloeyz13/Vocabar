@@ -15,6 +15,7 @@ final class LookupSession {
     var dictionaryIPA: String?
     var savedCard: Card?
     var createdNewCard = false // gates the 移除 action
+    var removed = false        // 移除 pressed: later backfill must not resurrect the card
 
     init(sourceText: String, autoSave: Bool) {
         self.sourceText = sourceText
@@ -30,12 +31,15 @@ struct LookupPersistence {
     let context: ModelContext
 
     func persist(_ session: LookupSession, force: Bool = false) {
-        guard session.autoSave || force else { return }
+        guard !session.removed else { return }
+        // savedCard != nil: a manually saved card still gets its enrichment backfilled.
+        guard session.autoSave || force || session.savedCard != nil else { return }
         let hasFallback = !session.fallbackTranslation.isEmpty && !session.fallbackFailed
         guard session.enrichment != nil || hasFallback else { return }
 
         let card: Card
         if let saved = session.savedCard {
+            guard !saved.isDeleted else { return } // deleted in the deck: deletion sticks
             card = saved
         } else if let existing = Card.match(in: fetchAll(), text: session.sourceText) {
             card = existing
@@ -69,6 +73,7 @@ struct LookupPersistence {
             try context.save()
             session.savedCard = nil
             session.createdNewCard = false
+            session.removed = true
         } catch {
             plog("failed to remove card: \(error)")
             context.rollback()
