@@ -1,39 +1,35 @@
 import SwiftUI
 import Translation
 
-/// Lookup popover. One Claude call provides translation + enrichment (IPA, part of
-/// speech, examples, usage note); Apple's on-device translation and the system
-/// dictionary remain the fallback when there's no API key or the call fails.
+/// Lookup popover, display-only: state lives in the controller-owned LookupSession.
+/// The on-device translation and dictionary IPA show the moment they land; the
+/// Claude entry replaces the skeleton when it returns (the controller owns that call).
 struct TranslationPopoverView: View {
-    let sourceText: String
-    let onSave: (Card) -> Void
+    let session: LookupSession
+    let onUpdate: () -> Void
+    let onRemove: () -> Void
+    let onManualSave: () -> Void
     let onClose: () -> Void
-
-    @State private var enrichment: Enrichment?
-    @State private var enrichmentFailed = false
-    @State private var fallbackTranslation = ""
-    @State private var fallbackFailed = false
-    @State private var dictionaryIPA: String?
 
     private let configuration = TranslationSession.Configuration(
         source: Locale.Language(identifier: "en"),
         target: Locale.Language(identifier: "zh-Hans")
     )
 
-    private var ipa: String? { enrichment?.ipaOrNil ?? dictionaryIPA }
+    private var ipa: String? { session.enrichment?.ipaOrNil ?? session.dictionaryIPA }
 
     private var canSave: Bool {
-        enrichment != nil || (enrichmentFailed && !fallbackTranslation.isEmpty && !fallbackFailed)
+        session.enrichment != nil || (!session.fallbackTranslation.isEmpty && !session.fallbackFailed)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SpeakableWordView(text: sourceText, pronunciation: ipa)
+            SpeakableWordView(text: session.sourceText, pronunciation: ipa)
                 .lineLimit(4)
-            if let enrichment {
+            if let enrichment = session.enrichment {
                 enriched(enrichment)
-            } else if enrichmentFailed {
-                fallback
+            } else if !session.fallbackTranslation.isEmpty {
+                localAnswer
             } else {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
@@ -41,12 +37,7 @@ struct TranslationPopoverView: View {
                 }
                 .padding(.vertical, 8)
             }
-            HStack {
-                Spacer()
-                Button("Save to deck") { save() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!canSave)
-            }
+            footer
         }
         .padding(16)
         .frame(width: 300)
@@ -54,26 +45,20 @@ struct TranslationPopoverView: View {
         .task {
             // Dictionary Services' lookup is synchronous; run it off the main actor so it
             // can't make the panel stutter right as it appears.
-            dictionaryIPA = await Task.detached {
-                PronunciationService.pronunciation(for: sourceText)
+            session.dictionaryIPA = await Task.detached { [text = session.sourceText] in
+                PronunciationService.pronunciation(for: text)
             }.value
+            onUpdate()
         }
-        .task {
+        .translationTask(configuration) { translator in
             do {
-                enrichment = try await EnrichmentService.enrich(sourceText)
+                let response = try await translator.translate(session.sourceText)
+                session.fallbackTranslation = response.targetText
             } catch {
-                plog("enrichment failed: \(error)")
-                enrichmentFailed = true
+                session.fallbackTranslation = "Translation unavailable. Check the Chinese language pack in System Settings."
+                session.fallbackFailed = true
             }
-        }
-        .translationTask(configuration) { session in
-            do {
-                let response = try await session.translate(sourceText)
-                fallbackTranslation = response.targetText
-            } catch {
-                fallbackTranslation = "Translation unavailable. Check the Chinese language pack in System Settings."
-                fallbackFailed = true
-            }
+            onUpdate()
         }
     }
 
@@ -96,25 +81,64 @@ struct TranslationPopoverView: View {
         }
     }
 
-    private var fallback: some View {
+    private var localAnswer: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(fallbackTranslation.isEmpty ? "Translating…" : fallbackTranslation)
-                .font(.title3)
-                .foregroundStyle(fallbackTranslation.isEmpty ? .secondary : .primary)
-            Text("⚠︎ Basic lookup — enrichment unavailable (offline or no API key)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            Text(session.fallbackTranslation).font(.title3)
+            if !session.enrichmentFailed {
+                if !session.fallbackFailed {
+                    Text("本地词典 · 即时")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                skeleton
+            } else {
+                Text("⚠︎ Basic lookup — enrichment unavailable (offline or no API key)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
-    private func save() {
-        onSave(Card(
-            sourceText: sourceText,
-            translation: enrichment?.translation ?? fallbackTranslation,
-            pronunciation: ipa,
-            partOfSpeech: enrichment?.partOfSpeech,
-            examples: enrichment?.examplesText,
-            usageNote: enrichment?.usageNote
-        ))
+    private var skeleton: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach([250, 210, 140], id: \.self) { width in
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(.quaternary)
+                    .frame(width: CGFloat(width), height: 10)
+            }
+            Text("Claude 正在丰富词条…")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.top, 4)
+    }
+
+    @ViewBuilder
+    private var footer: some View {
+        if session.autoSave {
+            if session.savedCard != nil {
+                HStack {
+                    Text(session.createdNewCard ? "✓ 已存入卡组" : "✓ 已保存 · 已更新")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.green)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(.green.opacity(0.12), in: Capsule())
+                    Spacer()
+                    if session.createdNewCard {
+                        Button("移除") { onRemove() }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        } else {
+            HStack {
+                Spacer()
+                Button("Save to deck") { onManualSave() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!canSave)
+            }
+        }
     }
 }
