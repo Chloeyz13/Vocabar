@@ -1,0 +1,81 @@
+import Foundation
+import Observation
+import SwiftData
+
+/// State of one lookup, owned by the panel controller so it outlives the popover.
+/// The view displays it; LookupPersistence writes it into the deck.
+@MainActor @Observable
+final class LookupSession {
+    let sourceText: String
+    let autoSave: Bool // snapshot of the setting at lookup time
+    var enrichment: Enrichment?
+    var enrichmentFailed = false
+    var fallbackTranslation = ""
+    var fallbackFailed = false
+    var dictionaryIPA: String?
+    var savedCard: Card?
+    var createdNewCard = false // gates the 移除 action
+
+    init(sourceText: String, autoSave: Bool) {
+        self.sourceText = sourceText
+        self.autoSave = autoSave
+    }
+}
+
+/// Writes a lookup session into the deck per the design rules:
+/// auto-save on first translation, dedupe by word, never downgrade, backfill.
+/// Safe to call repeatedly as results arrive.
+@MainActor
+struct LookupPersistence {
+    let context: ModelContext
+
+    func persist(_ session: LookupSession, force: Bool = false) {
+        guard session.autoSave || force else { return }
+        let hasFallback = !session.fallbackTranslation.isEmpty && !session.fallbackFailed
+        guard session.enrichment != nil || hasFallback else { return }
+
+        let card: Card
+        if let saved = session.savedCard {
+            card = saved
+        } else if let existing = Card.match(in: fetchAll(), text: session.sourceText) {
+            card = existing
+        } else {
+            card = Card(sourceText: session.sourceText,
+                        translation: session.enrichment?.translation ?? session.fallbackTranslation,
+                        pronunciation: session.dictionaryIPA)
+            context.insert(card)
+            session.createdNewCard = true
+        }
+
+        if let enrichment = session.enrichment {
+            card.apply(enrichment, dictionaryIPA: session.dictionaryIPA)
+        } else {
+            card.applyBasic(translation: session.fallbackTranslation, ipa: session.dictionaryIPA)
+        }
+
+        do {
+            try context.save()
+            session.savedCard = card
+        } catch {
+            plog("failed to save lookup: \(error)")
+            context.rollback()
+        }
+    }
+
+    func remove(_ session: LookupSession) {
+        guard let card = session.savedCard else { return }
+        context.delete(card)
+        do {
+            try context.save()
+            session.savedCard = nil
+            session.createdNewCard = false
+        } catch {
+            plog("failed to remove card: \(error)")
+            context.rollback()
+        }
+    }
+
+    private func fetchAll() -> [Card] {
+        (try? context.fetch(FetchDescriptor<Card>())) ?? []
+    }
+}
