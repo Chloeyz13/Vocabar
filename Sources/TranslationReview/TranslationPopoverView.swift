@@ -42,6 +42,15 @@ struct TranslationPopoverView: View {
         .padding(16)
         .frame(width: 300)
         .onExitCommand(perform: onClose)
+        .background {
+            // Return dismisses the panel in auto-save mode; with auto-save off,
+            // Return stays bound to the Save button's .defaultAction.
+            if session.autoSave {
+                Button("") { onClose() }
+                    .keyboardShortcut(.defaultAction)
+                    .hidden()
+            }
+        }
         .task {
             // Dictionary Services' lookup is synchronous; run it off the main actor so it
             // can't make the panel stutter right as it appears.
