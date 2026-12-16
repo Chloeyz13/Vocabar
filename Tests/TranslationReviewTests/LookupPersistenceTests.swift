@@ -230,6 +230,48 @@ final class LookupPersistenceTests: XCTestCase {
         XCTAssertFalse(s.createdNewCard)
     }
 
+    func testEnrichmentAfterFailedFallbackStillCreatesCard() throws {
+        let s = session() // no Chinese language pack: on-device translate failed
+        s.fallbackTranslation = "Translation unavailable. Check the Chinese language pack."
+        s.fallbackFailed = true
+        persistence.persist(s)
+        XCTAssertEqual(try cards().count, 0)
+
+        s.enrichment = enrichment() // API still works
+        persistence.persist(s)
+        let all = try cards()
+        XCTAssertEqual(all.count, 1)
+        XCTAssertEqual(all[0].translation, "机缘巧合")
+        XCTAssertEqual(all[0].usageNote, "note")
+        XCTAssertTrue(s.createdNewCard)
+    }
+
+    func testLateDictionaryIPABackfillsPronunciation() throws {
+        let s = session()
+        s.fallbackTranslation = "机缘"
+        persistence.persist(s) // dictionary lookup hasn't returned yet
+        XCTAssertNil(try XCTUnwrap(s.savedCard).pronunciation)
+
+        s.dictionaryIPA = "/dict/"
+        persistence.persist(s)
+        XCTAssertEqual(try XCTUnwrap(s.savedCard).pronunciation, "/dict/")
+    }
+
+    func testManualSaveAfterEnrichmentCreatesEnrichedCard() throws {
+        let s = session(autoSave: false)
+        s.fallbackTranslation = "机缘"
+        s.enrichment = enrichment() // enrichment landed before the user pressed Save
+        persistence.persist(s) // auto-save off: nothing yet
+        XCTAssertEqual(try cards().count, 0)
+
+        persistence.persist(s, force: true) // Save pressed
+        let all = try cards()
+        XCTAssertEqual(all.count, 1)
+        XCTAssertEqual(all[0].translation, "机缘巧合")
+        XCTAssertEqual(all[0].usageNote, "note")
+        XCTAssertTrue(s.createdNewCard)
+    }
+
     func testRemoveDeletesSavedCard() throws {
         let s = session()
         s.fallbackTranslation = "机缘"
