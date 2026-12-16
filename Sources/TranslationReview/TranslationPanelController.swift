@@ -66,9 +66,38 @@ final class TranslationPanelController: NSObject, NSWindowDelegate {
     private func show(_ text: String) {
         panel?.orderOut(nil)
 
-        let view = TranslationPopoverView(
+        let session = LookupSession(
             sourceText: text,
-            onSave: { [weak self] card in self?.save(card) },
+            autoSave: UserDefaults.standard.object(forKey: "autoSaveLookups") as? Bool ?? true
+        )
+        let persistence = LookupPersistence(context: container.mainContext)
+
+        // Controller-owned, deliberately not stored or cancelled: it captures its own
+        // session, so closing the panel or starting a new lookup can't stop the
+        // enrichment from backfilling the saved card.
+        Task { @MainActor in
+            do {
+                session.enrichment = try await EnrichmentService.enrich(text)
+            } catch {
+                plog("enrichment failed: \(error)")
+                session.enrichmentFailed = true
+            }
+            persistence.persist(session)
+        }
+
+        let view = TranslationPopoverView(
+            session: session,
+            onUpdate: { persistence.persist(session) },
+            onRemove: { [weak self] in
+                persistence.remove(session)
+                // Stay open on a failed delete so the panel doesn't claim success.
+                if session.removed { self?.panel?.orderOut(nil) }
+            },
+            onManualSave: { [weak self] in
+                persistence.persist(session, force: true)
+                // Stay open on a failed save so the translation isn't lost.
+                if session.savedCard != nil { self?.panel?.orderOut(nil) }
+            },
             onClose: { [weak self] in self?.panel?.orderOut(nil) }
         )
 
@@ -109,17 +138,5 @@ final class TranslationPanelController: NSObject, NSWindowDelegate {
             topLeft.y = min(visible.minY + panel.frame.height, visible.maxY)
         }
         panel.setFrameTopLeftPoint(topLeft)
-    }
-
-    private func save(_ card: Card) {
-        container.mainContext.insert(card)
-        do {
-            try container.mainContext.save()
-            panel?.orderOut(nil)
-        } catch {
-            plog("failed to save card: \(error)")
-            container.mainContext.rollback()
-            // Leave the panel open on failure so the translation isn't lost and the user can retry.
-        }
     }
 }

@@ -112,6 +112,11 @@ final class StatusItemController: NSObject {
         auto.target = self
         auto.state = UserDefaults.standard.object(forKey: "autoPronounce") as? Bool ?? true ? .on : .off
         menu.addItem(auto)
+        let autoSave = NSMenuItem(title: "Auto-save lookups",
+                                  action: #selector(toggleAutoSaveLookups), keyEquivalent: "")
+        autoSave.target = self
+        autoSave.state = UserDefaults.standard.object(forKey: "autoSaveLookups") as? Bool ?? true ? .on : .off
+        menu.addItem(autoSave)
         let apiKey = NSMenuItem(title: "Set API Key…",
                                 action: #selector(promptForAPIKey), keyEquivalent: "")
         apiKey.target = self
@@ -155,6 +160,11 @@ final class StatusItemController: NSObject {
     @objc private func toggleAutoPronounce() {
         let current = UserDefaults.standard.object(forKey: "autoPronounce") as? Bool ?? true
         UserDefaults.standard.set(!current, forKey: "autoPronounce")
+    }
+
+    @objc private func toggleAutoSaveLookups() {
+        let current = UserDefaults.standard.object(forKey: "autoSaveLookups") as? Bool ?? true
+        UserDefaults.standard.set(!current, forKey: "autoSaveLookups")
     }
 
     private func updateDueCount() {
