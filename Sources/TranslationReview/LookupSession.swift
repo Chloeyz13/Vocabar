@@ -37,7 +37,7 @@ struct LookupPersistence {
         let hasFallback = !session.fallbackTranslation.isEmpty && !session.fallbackFailed
         guard session.enrichment != nil || hasFallback else { return }
 
-        let all = fetchAll()
+        guard let all = fetchAll() else { return } // transient fetch error: try again next result
         let card: Card
         if let saved = session.savedCard {
             // isDeleted is only true before the deleting save flushes; check the store.
@@ -70,7 +70,8 @@ struct LookupPersistence {
 
     func remove(_ session: LookupSession) {
         guard let card = session.savedCard else { return }
-        guard fetchAll().contains(where: { $0 === card }) else { markDeckDeleted(session); return }
+        guard let all = fetchAll() else { return } // transient fetch error: don't claim deletion
+        guard all.contains(where: { $0 === card }) else { markDeckDeleted(session); return }
         context.delete(card)
         do {
             try context.save()
@@ -91,8 +92,9 @@ struct LookupPersistence {
         session.removed = true
     }
 
-    private func fetchAll() -> [Card] {
+    /// nil means the fetch itself failed — callers must do nothing, not treat it as an empty deck.
+    private func fetchAll() -> [Card]? {
         // Sorted so Card.match is deterministic with duplicate words: oldest wins.
-        (try? context.fetch(FetchDescriptor<Card>(sortBy: [SortDescriptor(\.createdAt)]))) ?? []
+        try? context.fetch(FetchDescriptor<Card>(sortBy: [SortDescriptor(\.createdAt)]))
     }
 }
