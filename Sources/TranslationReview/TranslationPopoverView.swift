@@ -54,6 +54,8 @@ struct TranslationPopoverView: View {
             do {
                 let response = try await translator.translate(session.sourceText)
                 session.fallbackTranslation = response.targetText
+            } catch is CancellationError {
+                return // a newer lookup replaced the panel; don't scribble on the old session
             } catch {
                 session.fallbackTranslation = "Translation unavailable. Check the Chinese language pack in System Settings."
                 session.fallbackFailed = true
