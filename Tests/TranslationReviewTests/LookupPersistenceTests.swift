@@ -203,6 +203,33 @@ final class LookupPersistenceTests: XCTestCase {
         XCTAssertTrue(s.savedCard === older)
     }
 
+    func testOfflineReLookupOfEnrichedCardIsSavedNotUpdated() throws {
+        let enriched = Card(sourceText: "serendipity", translation: "机缘巧合", usageNote: "note")
+        container.mainContext.insert(enriched)
+        try container.mainContext.save()
+
+        let s = session()
+        s.fallbackTranslation = "基础" // offline: basic translation only
+        persistence.persist(s)
+        XCTAssertTrue(s.savedCard === enriched)
+        XCTAssertEqual(enriched.translation, "机缘巧合") // applyBasic wrote nothing
+        XCTAssertFalse(s.updatedExisting) // badge must not claim 已更新
+        XCTAssertFalse(s.createdNewCard)
+    }
+
+    func testGenuineUpdateOfExistingCardMarksUpdated() throws {
+        let existing = Card(sourceText: "serendipity", translation: "旧")
+        container.mainContext.insert(existing)
+        try container.mainContext.save()
+
+        let s = session()
+        s.enrichment = enrichment()
+        persistence.persist(s)
+        XCTAssertEqual(existing.translation, "机缘巧合")
+        XCTAssertTrue(s.updatedExisting)
+        XCTAssertFalse(s.createdNewCard)
+    }
+
     func testRemoveDeletesSavedCard() throws {
         let s = session()
         s.fallbackTranslation = "机缘"

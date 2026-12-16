@@ -15,6 +15,7 @@ final class LookupSession {
     var dictionaryIPA: String?
     var savedCard: Card?
     var createdNewCard = false // gates the 移除 action
+    var updatedExisting = false // a persist actually wrote into a pre-existing card
     var removed = false        // 移除 pressed: later backfill must not resurrect the card
 
     init(sourceText: String, autoSave: Bool) {
@@ -54,10 +55,12 @@ struct LookupPersistence {
             insertedNew = true
         }
 
+        let wrote: Bool
         if let enrichment = session.enrichment {
             card.apply(enrichment, dictionaryIPA: session.dictionaryIPA)
+            wrote = true
         } else {
-            card.applyBasic(translation: session.fallbackTranslation, ipa: session.dictionaryIPA)
+            wrote = card.applyBasic(translation: session.fallbackTranslation, ipa: session.dictionaryIPA)
         }
 
         do {
@@ -65,6 +68,7 @@ struct LookupPersistence {
             // Session mutations only after the save sticks, so a rollback leaves it untouched.
             session.savedCard = card
             if insertedNew { session.createdNewCard = true }
+            if wrote && !insertedNew { session.updatedExisting = true }
         } catch {
             plog("failed to save lookup: \(error)")
             context.rollback()

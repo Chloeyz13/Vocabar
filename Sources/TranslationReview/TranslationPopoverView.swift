@@ -115,12 +115,17 @@ struct TranslationPopoverView: View {
         .padding(.top, 4)
     }
 
+    private var savedBadge: String {
+        if session.createdNewCard { return "✓ 已存入卡组" }
+        return session.updatedExisting ? "✓ 已保存 · 已更新" : "✓ 已保存"
+    }
+
     @ViewBuilder
     private var footer: some View {
         if session.autoSave {
             if session.savedCard != nil {
                 HStack {
-                    Text(session.createdNewCard ? "✓ 已存入卡组" : "✓ 已保存 · 已更新")
+                    Text(savedBadge)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.green)
                         .padding(.horizontal, 8)

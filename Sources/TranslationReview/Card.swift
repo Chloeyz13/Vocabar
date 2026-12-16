@@ -37,10 +37,13 @@ final class Card {
     }
 
     /// On-device translation write: never downgrades an enriched card.
-    func applyBasic(translation: String, ipa: String?) {
-        guard !isEnriched else { return }
+    /// Returns whether it wrote anything, so callers can report "updated" honestly.
+    @discardableResult
+    func applyBasic(translation: String, ipa: String?) -> Bool {
+        guard !isEnriched else { return false }
         self.translation = translation
         if pronunciation == nil { pronunciation = ipa }
+        return true
     }
 
     /// Claude enrichment write: always overwrites content fields; schedule untouched.
