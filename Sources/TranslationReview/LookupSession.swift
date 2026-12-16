@@ -39,6 +39,7 @@ struct LookupPersistence {
 
         guard let all = fetchAll() else { return } // transient fetch error: try again next result
         let card: Card
+        var insertedNew = false
         if let saved = session.savedCard {
             // isDeleted is only true before the deleting save flushes; check the store.
             guard all.contains(where: { $0 === saved }) else { markDeckDeleted(session); return }
@@ -50,7 +51,7 @@ struct LookupPersistence {
                         translation: session.enrichment?.translation ?? session.fallbackTranslation,
                         pronunciation: session.dictionaryIPA)
             context.insert(card)
-            session.createdNewCard = true
+            insertedNew = true
         }
 
         if let enrichment = session.enrichment {
@@ -61,7 +62,9 @@ struct LookupPersistence {
 
         do {
             try context.save()
+            // Session mutations only after the save sticks, so a rollback leaves it untouched.
             session.savedCard = card
+            if insertedNew { session.createdNewCard = true }
         } catch {
             plog("failed to save lookup: \(error)")
             context.rollback()
