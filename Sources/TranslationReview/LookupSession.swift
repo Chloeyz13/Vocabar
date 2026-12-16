@@ -92,6 +92,7 @@ struct LookupPersistence {
     }
 
     private func fetchAll() -> [Card] {
-        (try? context.fetch(FetchDescriptor<Card>())) ?? []
+        // Sorted so Card.match is deterministic with duplicate words: oldest wins.
+        (try? context.fetch(FetchDescriptor<Card>(sortBy: [SortDescriptor(\.createdAt)]))) ?? []
     }
 }

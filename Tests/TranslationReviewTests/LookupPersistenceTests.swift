@@ -187,6 +187,22 @@ final class LookupPersistenceTests: XCTestCase {
         XCTAssertFalse(s.createdNewCard)
     }
 
+    func testDuplicateWordsUpdateOldestCard() throws {
+        let older = Card(sourceText: "serendipity", translation: "旧", now: Date(timeIntervalSince1970: 1000))
+        let newer = Card(sourceText: "serendipity", translation: "新", now: Date(timeIntervalSince1970: 2000))
+        // Insert newest first so store order disagrees with createdAt order.
+        container.mainContext.insert(newer)
+        container.mainContext.insert(older)
+        try container.mainContext.save()
+
+        let s = session()
+        s.enrichment = enrichment()
+        persistence.persist(s)
+        XCTAssertEqual(older.translation, "机缘巧合")
+        XCTAssertEqual(newer.translation, "新")
+        XCTAssertTrue(s.savedCard === older)
+    }
+
     func testRemoveDeletesSavedCard() throws {
         let s = session()
         s.fallbackTranslation = "机缘"
